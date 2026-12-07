@@ -52,13 +52,20 @@ svg text{fill:var(--mute);font-size:10px}.small{font-size:12px;color:var(--mute)
 <label class="cu" hidden>To<input type="date" id="to"></label>
 <label>KAM<select id="kf"><option value="">All KAMs</option></select></label>
 <div class="cov" id="cov"></div></div>
-<div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-t="kam">KAM performance</button><button role="tab" aria-selected="false" data-t="rest">Restaurants</button><button role="tab" aria-selected="false" data-t="up">Upload daily data</button></div>
+<div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-t="kam">KAM performance</button><button role="tab" aria-selected="false" data-t="cmp">WoW / MoM</button><button role="tab" aria-selected="false" data-t="rest">Restaurants</button><button role="tab" aria-selected="false" data-t="up">Upload daily data</button></div>
 
 <section id="t-kam">
 <div class="kpis" id="kpis"></div>
 <div class="card"><h2 id="trh">Daily sales</h2><div id="trend"></div></div>
 <div class="card"><h2 id="tbh">KAM comparison</h2><div class="scroll"><table id="tb"></table></div>
 <p class="small">Delivery and cancel rates = summed orders ÷ summed requests. Sales share uses the named-KAM total. Click a KAM to focus the trend and restaurant list.</p></div>
+</section>
+
+<section id="t-cmp" hidden>
+<div class="bar" style="margin-bottom:12px"><label>Compare<select id="cm"><option value="W">Week on week</option><option value="M">Month on month</option></select></label><label>Basis<select id="cb"><option value="td">To date (same elapsed days)</option><option value="lc">Last complete period</option></select></label><div class="cov" id="cmpcov"></div></div>
+<div class="kpis" id="ckpi"></div>
+<div class="card"><h2>Daily sales, aligned by day of period</h2><div id="cleg" class="small"></div><div id="cchart"></div></div>
+<div class="card"><h2>By KAM</h2><div class="scroll"><table id="ctb" style="min-width:1000px"></table></div><p class="small">Follows the As of date and KAM filter at the top. To date compares the same number of elapsed days in both periods. Rates = summed orders ÷ summed requests. Unassigned is excluded.</p></div>
 </section>
 
 <section id="t-rest" hidden>
@@ -126,9 +133,23 @@ function render(){const s=sel(),cov=$('#cov');if(!s){cov.textContent='No data lo
  $('#tbh').textContent='KAM comparison · '+(s.per==='Custom'?'custom range':s.per.toLowerCase()+' to date');
  $('#tb thead').onclick=e=>{const t=e.target.closest('th');if(!t)return;const k=t.dataset.s;sortD=sortK===k?-sortD:(k==='k'?1:-1);sortK=k;render()};
  $('#tb tbody').onclick=e=>{const r=e.target.closest('tr[data-k]');if(!r)return;focus=focus===r.dataset.k?'':r.dataset.k;$('#rk').value=focus;$('#kf').value=focus;render();renderRest()};
- renderLoaded(ds)}
+ renderLoaded(ds);renderCmp()}
 function renderLoaded(ds){const miss=[];for(let d=ds[0];d<ds.at(-1);d=add(d,1))if(!allDays().has(d))miss.push(d);
  $('#loaded').innerHTML=`${ds.length} days loaded, ${ds[0]} → ${ds.at(-1)}. ${over.size?over.size+' day(s) added or corrected from uploads. ':''}${miss.length?'<span class="part">Missing: '+miss.join(', ')+'</span>':'No gaps in range.'}<br>Storage: ${store==='db'?'saved to this artifact (shared)':store==='ls'?'saved in this browser only':'not saved (uploads last until you close the page)'}`}
+function ranges(mode,basis,asof){const d=D(asof);let cs,ce,ps,pe;if(mode==='W'){const mon=add(asof,-((d.getUTCDay()+6)%7));if(basis==='td'){cs=mon;ce=asof;ps=add(mon,-7);pe=add(ps,days(cs,ce)-1)}else{cs=add(mon,-7);ce=add(mon,-1);ps=add(mon,-14);pe=add(mon,-8)}}else{const y=d.getUTCFullYear(),m=d.getUTCMonth(),M=(a,b)=>S(new Date(Date.UTC(a,b,1))),EN=(a,b)=>S(new Date(Date.UTC(a,b+1,0)));if(basis==='td'){cs=M(y,m);ce=asof;ps=M(y,m-1);pe=add(ps,days(cs,ce)-1);const q=EN(y,m-1);if(pe>q)pe=q}else{cs=M(y,m-1);ce=EN(y,m-1);ps=M(y,m-2);pe=EN(y,m-2)}}return{cs,ce,ps,pe}}
+function renderCmp(){const ds=[...allDays().keys()].sort();if(!ds.length)return;const asof=$('#asof').value||ds.at(-1),mode=$('#cm').value,basis=$('#cb').value,r=ranges(mode,basis,asof),dm=allDays(),w=mode==='W'?'week':'month',ec=days(r.cs,r.ce),ep=days(r.ps,r.pe),have=(a,b)=>ds.filter(x=>x>=a&&x<=b).length,hc=have(r.cs,r.ce),hp=have(r.ps,r.pe),L=basis==='td'?['This '+w,'Previous '+w+' (same days)']:['Last '+w,'The '+w+' before'];
+$('#cmpcov').innerHTML=`<b>${L[0]}</b> ${r.cs} → ${r.ce} <span class="${hc===ec?'ok':'part'}">(${hc}/${ec} days loaded)</span><br><b>${L[1]}</b> ${r.ps} → ${r.pe} <span class="${hp===ep?'ok':'part'}">(${hp}/${ep} days loaded)</span>`;
+const f=x=>focus?x.filter(k=>k.k===focus):x,mp=new Map();for(const k of f(agg(dm,r.cs,r.ce).kams))mp.set(k.k,{k:k.k,c:k});for(const k of f(agg(dm,r.ps,r.pe).kams)){const o=mp.get(k.k)||{k:k.k};o.p=k;mp.set(k.k,o)}
+const Z={req:0,del:0,canc:0,sales:0,gmv:0,lost:0},rows=[...mp.values()].map(o=>({k:o.k,c:o.c||Z,p:o.p||Z})).sort((x,y)=>y.c.sales-x.c.sales),sum=q=>rows.reduce((o,x)=>{for(const z in Z)o[z]+=x[q][z];return o},{...Z}),C=sum('c'),P=sum('p');
+const dp=(c,p,inv)=>{if(!p)return'<span class="small">new</span>';const x=(c-p)/p;return`<span class="${(x>=0)!==!!inv?'ok':'part'}">${x>=0?'▲':'▼'} ${Math.abs(x*100).toFixed(1)}%</span>`},dq=(c,p,inv)=>{if(!isFinite(c)||!isFinite(p))return'–';const x=(c-p)*100;return`<span class="${(x>=0)!==!!inv?'ok':'part'}">${x>=0?'▲':'▼'} ${Math.abs(x).toFixed(1)} pp</span>`};
+const cd=C.del/C.req,pd=P.del/P.req,cc=C.canc/C.req,pc=P.canc/P.req;
+$('#ckpi').innerHTML=[['Sales (BDT)',fmt(C.sales),fmt(P.sales),dp(C.sales,P.sales)],['GMV (BDT)',fmt(C.gmv),fmt(P.gmv),dp(C.gmv,P.gmv)],['Requests',fmt(C.req),fmt(P.req),dp(C.req,P.req)],['Delivery rate',pct(cd),pct(pd),dq(cd,pd)],['Cancel rate',pct(cc),pct(pc),dq(cc,pc,1)],['Resto lost GMV',fmt(C.lost),fmt(P.lost),dp(C.lost,P.lost,1)]].map(k=>`<div class="kpi"><small>${k[0]}</small><b>${k[1]}</b><br><i class="small">was ${k[2]}</i> ${k[3]}</div>`).join('');
+const dsum=d=>{const rs=dm.get(d);return rs?rs.filter(x=>x[0]!=='Unassigned'&&(!focus||x[0]===focus)).reduce((s,x)=>s+x[4],0):null},n=Math.max(ec,ep),W=1100,H=210,Lm=60,cur=[],prv=[];for(let i=0;i<n;i++){cur.push(i<ec?dsum(add(r.cs,i)):null);prv.push(i<ep?dsum(add(r.ps,i)):null)}
+const mx=Math.max(1,...cur.concat(prv).filter(v=>v!=null)),X=i=>Lm+i*(W-Lm-8)/Math.max(1,n-1),Y=v=>H-24-v/mx*(H-40),path=a=>{let s='',pen=false;a.forEach((v,i)=>{if(v==null){pen=false;return}s+=(pen?'L':'M')+X(i)+' '+Y(v);pen=true});return s},dots=(a,st,c,col)=>a.map((v,i)=>v==null?'':`<circle cx="${X(i)}" cy="${Y(v)}" r="${n>40?1.5:3}" fill="${col}"><title>${add(st,i)}: ${num(v)}</title></circle>`).join('');
+$('#cleg').innerHTML=`<span style="color:var(--acc)">━</span> ${L[0]} &nbsp; <span style="color:var(--mute)">┅</span> ${L[1]}${focus?' · '+esc(focus):''}`;
+$('#cchart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${[0,.5,1].map(q=>`<line x1="${Lm}" x2="${W-8}" y1="${Y(mx*q)}" y2="${Y(mx*q)}" stroke="var(--line)"/><text x="${Lm-4}" y="${Y(mx*q)+3}" text-anchor="end">${num(mx*q)}</text>`).join('')}<path d="${path(prv)}" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="5 4"/><path d="${path(cur)}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>${dots(prv,r.ps,0,'var(--mute)')}${dots(cur,r.cs,0,'var(--acc)')}<text x="${Lm}" y="${H-6}">Day 1</text><text x="${W-8}" y="${H-6}" text-anchor="end">Day ${n}</text></svg>`;
+const tr=(nm,c,p,b)=>`<tr${b?' style="font-weight:600"':''}><td>${nm}</td><td class="n">${fmt(c.sales)}</td><td class="n">${fmt(p.sales)}</td><td>${dp(c.sales,p.sales)}</td><td>${dp(c.req,p.req)}</td><td>${pct(c.del/c.req)}</td><td>${pct(p.del/p.req)}</td><td>${dq(c.del/c.req,p.del/p.req)}</td><td>${pct(c.canc/c.req)}</td><td>${pct(p.canc/p.req)}</td><td>${dq(c.canc/c.req,p.canc/p.req,1)}</td></tr>`;
+$('#ctb').innerHTML=`<thead><tr><th>KAM</th><th>Sales · current</th><th>Sales · previous</th><th>Change</th><th>Requests change</th><th>Delivery rate</th><th>Previous</th><th>Change</th><th>Cancel rate</th><th>Previous</th><th>Change</th></tr></thead><tbody>${rows.map(x=>tr(esc(x.k),x.c,x.p)).join('')}${tr(focus?esc(focus)+' total':'Named KAM total',C,P,1)}</tbody>`}
 function fillAsOf(){const ds=[...allDays().keys()].sort().reverse(),c=$('#asof').value;$('#asof').innerHTML=ds.map(d=>`<option>${d}</option>`).join('');if(c&&ds.includes(c))$('#asof').value=c;const nm=new Set();for(const rs of allDays().values())for(const r of rs)if(r[0]!=='Unassigned')nm.add(r[0]);$('#kf').innerHTML='<option value="">All KAMs</option>'+[...nm].sort().map(k=>`<option>${esc(k)}</option>`).join('');$('#kf').value=focus}
 // restaurants
 function renderRest(){const k=$('#rk').value,q=$('#rq').value.trim().toLowerCase();
@@ -160,8 +181,8 @@ async function commit(){const b=$('#go');b.disabled=true;let saved=store;const t
  $('#prev').insertAdjacentHTML('afterbegin',`<p class="msg ok">Saved ${n} day(s). Latest date is now ${last}.${saved?'':' (Not persisted.)'}</p>`);$('#prev table')?.remove();$('#go')?.remove();$('#no')?.remove()}
 // init
 $('#per').onchange=()=>{document.querySelectorAll('.cu').forEach(e=>e.hidden=$('#per').value!=='Custom');if($('#per').value==='Custom'&&!$('#from').value){const l=$('#asof').value;$('#to').value=l;$('#from').value=add(l,-6)}render()};
-$('#asof').onchange=render;$('#from').onchange=$('#to').onchange=render;
-document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));for(const t of['kam','rest','up'])$('#t-'+t).hidden=t!==b.dataset.t});
+$('#asof').onchange=render;$('#cm').onchange=$('#cb').onchange=renderCmp;$('#from').onchange=$('#to').onchange=render;
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));for(const t of['kam','cmp','rest','up'])$('#t-'+t).hidden=t!==b.dataset.t});
 const ks=[...new Set(DATA.rest.map(r=>r[4]))].sort();$('#rk').innerHTML='<option value="">All KAMs</option>'+ks.map(k=>`<option>${esc(k)}</option>`).join('');
 $('#rk').onchange=()=>{focus=$('#rk').value;$('#kf').value=focus;render();renderRest()};$('#kf').onchange=()=>{focus=$('#kf').value;$('#rk').value=focus;render();renderRest()};$('#rq').oninput=renderRest;
 $('#pick').onclick=()=>$('#file').click();$('#file').onchange=e=>handle([...e.target.files]);
