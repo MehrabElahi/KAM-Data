@@ -23,7 +23,7 @@ select,input[type=date],input[type=search]{font:inherit;color:var(--ink);backgro
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--acc);font-weight:600}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
-.kpi small{color:var(--mute);display:block}.kpi b{font:500 21px 'IBM Plex Mono',monospace}.kpi i{font-style:normal;font-size:12px}
+.kpi small{color:var(--mute);display:block}.kpi b{font:500 19px 'IBM Plex Mono',monospace;overflow-wrap:anywhere}.kpi i{font-style:normal;font-size:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
 .card h2{font-size:14px;margin:0 0 8px;font-weight:600}
 .scroll{overflow-x:auto}
@@ -50,6 +50,7 @@ svg text{fill:var(--mute);font-size:10px}.small{font-size:12px;color:var(--mute)
 <label>As of<select id="asof"></select></label>
 <label class="cu" hidden>From<input type="date" id="from"></label>
 <label class="cu" hidden>To<input type="date" id="to"></label>
+<label>KAM<select id="kf"><option value="">All KAMs</option></select></label>
 <div class="cov" id="cov"></div></div>
 <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-t="kam">KAM performance</button><button role="tab" aria-selected="false" data-t="rest">Restaurants</button><button role="tab" aria-selected="false" data-t="up">Upload daily data</button></div>
 
@@ -86,7 +87,7 @@ const LS='kam_overrides_v1';
 function allDays(){const m=new Map(base);for(const[k,v]of over)m.set(k,v);return m}
 const D=s=>new Date(s+'T00:00:00Z'),S=d=>d.toISOString().slice(0,10),add=(s,n)=>S(new Date(D(s).getTime()+n*864e5));
 const days=(a,b)=>Math.round((D(b)-D(a))/864e5)+1;
-function fmt(v){const a=Math.abs(v);return a>=1e7?(v/1e7).toFixed(2)+' Cr':a>=1e5?(v/1e5).toFixed(2)+' L':Math.round(v).toLocaleString('en-US')}
+function fmt(v){return Math.round(v).toLocaleString('en-US')}
 const pct=v=>isFinite(v)?(v*100).toFixed(1)+'%':'–',num=v=>Math.round(v).toLocaleString('en-US');
 function periodRange(per,asof){const d=D(asof),y=d.getUTCFullYear(),m=d.getUTCMonth();
  switch(per){case'Daily':return[asof,asof];case'Weekly':return[add(asof,-((d.getUTCDay()+6)%7)),asof];
@@ -104,8 +105,8 @@ function render(){const s=sel(),cov=$('#cov');if(!s){cov.textContent='No data lo
  if(s.err){cov.innerHTML='<span class="part">'+s.err+'</span>';return}
  const{dm,ds,a,b}=s,have=ds.filter(x=>x>=a&&x<=b).length,exp=days(a,b);
  cov.innerHTML=`<b>${a}</b> → <b>${b}</b><br><span class="${have===exp?'ok':'part'}">${have===exp?'':'PARTIAL: '}${have} of ${exp} days loaded</span>`;
- const{kams,un}=agg(dm,a,b),T=kams.reduce((o,k)=>{for(const f of['req','del','canc','sales','gmv','lost'])o[f]+=k[f];return o},{req:0,del:0,canc:0,sales:0,gmv:0,lost:0});
- const pa=add(a,-exp),pb=add(a,-1),P=agg(dm,pa,pb).kams.reduce((o,k)=>(o.sales+=k.sales,o.gmv+=k.gmv,o.req+=k.req,o.del+=k.del,o.canc+=k.canc,o),{sales:0,gmv:0,req:0,del:0,canc:0});
+ const{kams:AK,un}=agg(dm,a,b),kams=focus?AK.filter(k=>k.k===focus):AK,ALL=AK.reduce((x,k)=>x+k.sales,0),T=kams.reduce((o,k)=>{for(const f of['req','del','canc','sales','gmv','lost'])o[f]+=k[f];return o},{req:0,del:0,canc:0,sales:0,gmv:0,lost:0});
+ const pa=add(a,-exp),pb=add(a,-1),P=agg(dm,pa,pb).kams.filter(k=>!focus||k.k===focus).reduce((o,k)=>(o.sales+=k.sales,o.gmv+=k.gmv,o.req+=k.req,o.del+=k.del,o.canc+=k.canc,o),{sales:0,gmv:0,req:0,del:0,canc:0});
  const dl=(c,p,inv)=>{if(!p)return'';const x=(c-p)/p;return`<i class="${(x>=0)!==!!inv?'ok':'part'}">${x>=0?'▲':'▼'} ${Math.abs(x*100).toFixed(1)}% vs prev</i>`};
  const dr=(c,p,inv)=>{if(!isFinite(p)||!isFinite(c))return'';const x=(c-p)*100;return`<i class="${(x>=0)!==!!inv?'ok':'part'}">${x>=0?'▲':'▼'} ${Math.abs(x).toFixed(1)} pp</i>`};
  const dRate=T.del/T.req,cRate=T.canc/T.req;
@@ -117,18 +118,18 @@ function render(){const s=sel(),cov=$('#cov');if(!s){cov.textContent='No data lo
  $('#trend').innerHTML=pts.length?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto"><g>${[0,.5,1].map(f=>`<line x1="${L}" x2="${W-8}" y1="${Y(mx*f)}" y2="${Y(mx*f)}" stroke="var(--line)"/><text x="${L-4}" y="${Y(mx*f)+3}" text-anchor="end">${fmt(mx*f)}</text>`).join('')}</g><path d="${pts.map((p,i)=>(i?'L':'M')+X(i)+' '+Y(p[1])).join('')}" fill="none" stroke="var(--acc)" stroke-width="2"/>${pts.map((p,i)=>`<circle cx="${X(i)}" cy="${Y(p[1])}" r="${pts.length>40?1.5:3}" fill="var(--acc)"><title>${p[0]}: ${num(p[1])}</title></circle>`).join('')}<text x="${L}" y="${H-6}">${pts[0][0]}</text><text x="${W-8}" y="${H-6}" text-anchor="end">${pts.at(-1)[0]}</text></svg>`:'<span class="small">No days in range.</span>';
  // table
  const cols=[['k','KAM','l'],['sales','Sales (BDT)'],['gmv','GMV (BDT)'],['req','Requests'],['del','Delivered'],['dr','Delivery rate'],['canc','All cancels'],['cr','Cancel rate'],['lost','Resto lost GMV'],['sh','Sales share']];
- kams.forEach(k=>{k.dr=k.del/k.req;k.cr=k.canc/k.req;k.sh=k.sales/T.sales});
+ kams.forEach(k=>{k.dr=k.del/k.req;k.cr=k.canc/k.req;k.sh=k.sales/ALL});
  kams.sort((x,y)=>sortK==='k'?sortD*x.k.localeCompare(y.k):sortD*((x[sortK]||0)-(y[sortK]||0)));
  const med=[...kams].map(k=>k.dr).sort((x,y)=>x-y)[kams.length>>1];
  const row=k=>`<tr data-k="${esc(k.k)}" class="${k.k===focus?'sel':''}"><td>${esc(k.k)}</td><td class="n" title="${num(k.sales)}">${fmt(k.sales)}</td><td class="n">${fmt(k.gmv)}</td><td class="n">${num(k.req)}</td><td class="n">${num(k.del)}</td><td><span class="rate ${k.dr>=med?'g':'b'}">${pct(k.dr)}</span></td><td class="n">${num(k.canc)}</td><td>${pct(k.cr)}</td><td class="n">${fmt(k.lost)}</td><td>${T.sales&&k.k!=='Unassigned'?pct(k.sh)+`<span class="sh" style="width:${Math.round(k.sh*160)}px"></span>`:'–'}</td></tr>`;
- $('#tb').innerHTML=`<thead><tr>${cols.map(c=>`<th data-s="${c[0]}" class="${c[2]||''}">${c[1]}${sortK===c[0]?(sortD<0?' ↓':' ↑'):''}</th>`).join('')}</tr></thead><tbody>${kams.map(row).join('')}${(()=>{if(!un)return'';un.dr=un.del/un.req;un.cr=un.canc/un.req;return row(un).replace('data-k="Unassigned"','').replace('<tr','<tr style="color:var(--mute)"')})()}<tr style="font-weight:600"><td>Named KAM total</td><td class="n">${fmt(T.sales)}</td><td class="n">${fmt(T.gmv)}</td><td class="n">${num(T.req)}</td><td class="n">${num(T.del)}</td><td>${pct(dRate)}</td><td class="n">${num(T.canc)}</td><td>${pct(cRate)}</td><td class="n">${fmt(T.lost)}</td><td></td></tr></tbody>`;
+ $('#tb').innerHTML=`<thead><tr>${cols.map(c=>`<th data-s="${c[0]}" class="${c[2]||''}">${c[1]}${sortK===c[0]?(sortD<0?' ↓':' ↑'):''}</th>`).join('')}</tr></thead><tbody>${kams.map(row).join('')}${(()=>{if(!un||focus)return'';un.dr=un.del/un.req;un.cr=un.canc/un.req;return row(un).replace('data-k="Unassigned"','').replace('<tr','<tr style="color:var(--mute)"')})()}<tr style="font-weight:600"><td>${focus?esc(focus)+' total':'Named KAM total'}</td><td class="n">${fmt(T.sales)}</td><td class="n">${fmt(T.gmv)}</td><td class="n">${num(T.req)}</td><td class="n">${num(T.del)}</td><td>${pct(dRate)}</td><td class="n">${num(T.canc)}</td><td>${pct(cRate)}</td><td class="n">${fmt(T.lost)}</td><td></td></tr></tbody>`;
  $('#tbh').textContent='KAM comparison · '+(s.per==='Custom'?'custom range':s.per.toLowerCase()+' to date');
  $('#tb thead').onclick=e=>{const t=e.target.closest('th');if(!t)return;const k=t.dataset.s;sortD=sortK===k?-sortD:(k==='k'?1:-1);sortK=k;render()};
- $('#tb tbody').onclick=e=>{const r=e.target.closest('tr[data-k]');if(!r)return;focus=focus===r.dataset.k?'':r.dataset.k;$('#rk').value=focus;render();renderRest()};
+ $('#tb tbody').onclick=e=>{const r=e.target.closest('tr[data-k]');if(!r)return;focus=focus===r.dataset.k?'':r.dataset.k;$('#rk').value=focus;$('#kf').value=focus;render();renderRest()};
  renderLoaded(ds)}
 function renderLoaded(ds){const miss=[];for(let d=ds[0];d<ds.at(-1);d=add(d,1))if(!allDays().has(d))miss.push(d);
  $('#loaded').innerHTML=`${ds.length} days loaded, ${ds[0]} → ${ds.at(-1)}. ${over.size?over.size+' day(s) added or corrected from uploads. ':''}${miss.length?'<span class="part">Missing: '+miss.join(', ')+'</span>':'No gaps in range.'}<br>Storage: ${store==='db'?'saved to this artifact (shared)':store==='ls'?'saved in this browser only':'not saved (uploads last until you close the page)'}`}
-function fillAsOf(){const ds=[...allDays().keys()].sort().reverse(),c=$('#asof').value;$('#asof').innerHTML=ds.map(d=>`<option>${d}</option>`).join('');if(c&&ds.includes(c))$('#asof').value=c}
+function fillAsOf(){const ds=[...allDays().keys()].sort().reverse(),c=$('#asof').value;$('#asof').innerHTML=ds.map(d=>`<option>${d}</option>`).join('');if(c&&ds.includes(c))$('#asof').value=c;const nm=new Set();for(const rs of allDays().values())for(const r of rs)if(r[0]!=='Unassigned')nm.add(r[0]);$('#kf').innerHTML='<option value="">All KAMs</option>'+[...nm].sort().map(k=>`<option>${esc(k)}</option>`).join('');$('#kf').value=focus}
 // restaurants
 function renderRest(){const k=$('#rk').value,q=$('#rq').value.trim().toLowerCase();
  let r=DATA.rest.filter(x=>(!k||x[4]===k)&&(!q||(x[2]+' '+x[3]+' '+x[1]).toLowerCase().includes(q)));const n=r.length;r=r.slice(0,100);
@@ -162,7 +163,7 @@ $('#per').onchange=()=>{document.querySelectorAll('.cu').forEach(e=>e.hidden=$('
 $('#asof').onchange=render;$('#from').onchange=$('#to').onchange=render;
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));for(const t of['kam','rest','up'])$('#t-'+t).hidden=t!==b.dataset.t});
 const ks=[...new Set(DATA.rest.map(r=>r[4]))].sort();$('#rk').innerHTML='<option value="">All KAMs</option>'+ks.map(k=>`<option>${esc(k)}</option>`).join('');
-$('#rk').onchange=()=>{focus=$('#rk').value;render();renderRest()};$('#rq').oninput=renderRest;
+$('#rk').onchange=()=>{focus=$('#rk').value;$('#kf').value=focus;render();renderRest()};$('#kf').onchange=()=>{focus=$('#kf').value;$('#rk').value=focus;render();renderRest()};$('#rq').oninput=renderRest;
 $('#pick').onclick=()=>$('#file').click();$('#file').onchange=e=>handle([...e.target.files]);
 const dz=$('#drop');dz.ondragover=e=>{e.preventDefault();dz.classList.add('on')};dz.ondragleave=()=>dz.classList.remove('on');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('on');handle([...e.dataTransfer.files])};
 fillAsOf();render();renderRest();
